@@ -1,10 +1,10 @@
-# 使用Debian作为基础镜像
-FROM debian:bullseye
+# syntax=docker/dockerfile:1
+FROM ubuntu:26.04
 
-# 避免在安装过程中出现交互式提示
 ARG DEBIAN_FRONTEND=noninteractive
+ARG PYTHON_VERSION=3.10.22
 
-# 更新软件包列表并安装基本工具
+# 更新软件包列表并安装基本工具和 Python 编译依赖
 RUN apt-get update && apt-get install -y \
     sudo \
     git \
@@ -13,7 +13,7 @@ RUN apt-get update && apt-get install -y \
     vim \
     wget \
     build-essential \
-    libncursesw5-dev \
+    libncurses-dev \
     libssl-dev \
     libsqlite3-dev \
     tk-dev \
@@ -22,51 +22,46 @@ RUN apt-get update && apt-get install -y \
     libbz2-dev \
     libffi-dev \
     zlib1g-dev \
-    # Python 3.10 依赖
-    lzma \
+    xz-utils \
     liblzma-dev \
     libreadline-dev \
-    # 清理apt缓存以减小镜像大小
+    ca-certificates \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-# 下载并安装Python 3.10
+# 下载并编译 Python 3.10.22
 WORKDIR /tmp
-RUN wget https://www.python.org/ftp/python/3.10.0/Python-3.10.0.tgz \
-    && tar -xf Python-3.10.0.tgz \
-    && cd Python-3.10.0 \
+RUN wget -q "https://www.python.org/ftp/python/${PYTHON_VERSION}/Python-${PYTHON_VERSION}.tgz" \
+    && tar -xf "Python-${PYTHON_VERSION}.tgz" \
+    && cd "Python-${PYTHON_VERSION}" \
     && ./configure --enable-optimizations \
-    && make -j$(nproc) \
+    && make -j"$(nproc)" \
     && make altinstall \
     && cd .. \
-    && rm -rf Python-3.10.0 Python-3.10.0.tgz
+    && rm -rf "Python-${PYTHON_VERSION}" "Python-${PYTHON_VERSION}.tgz"
 
-# 创建Python 3.10的软链接
+# 创建 python 和 pip 软链接
 RUN ln -sf /usr/local/bin/python3.10 /usr/local/bin/python3 \
     && ln -sf /usr/local/bin/python3.10 /usr/local/bin/python \
     && ln -sf /usr/local/bin/pip3.10 /usr/local/bin/pip3 \
     && ln -sf /usr/local/bin/pip3.10 /usr/local/bin/pip
 
-# 升级pip
-RUN pip3 install --upgrade pip
+# 升级 pip
+RUN python3.10 -m pip install --upgrade pip
 
-# 配置SSH服务
+# 配置 SSH 服务
 RUN mkdir -p /var/run/sshd
 
-# 设置root用户密码为123456
+# 设置 root 用户密码
 RUN echo 'root:123456' | chpasswd
 
-# 允许root用户通过SSH登录
-RUN sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config
+# 允许 root 通过 SSH 密码登录
+RUN sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config \
+    && sed -i 's/#PasswordAuthentication yes/PasswordAuthentication yes/' /etc/ssh/sshd_config
 
-# SSH登录时需要密码认证
-RUN sed -i 's/#PasswordAuthentication yes/PasswordAuthentication yes/' /etc/ssh/sshd_config
-
-# 设置工作目录
+# 设置工作目录并暴露 SSH 端口
 WORKDIR /app
-
-# 暴露SSH端口
 EXPOSE 22
 
-# 启动SSH服务
+# 启动 SSH 服务
 CMD ["/usr/sbin/sshd", "-D"]
